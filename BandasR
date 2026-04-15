@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculadora de Resistencias para Arduino</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&family=Roboto+Mono:wght@500;700&display=swap');
+        
+        body {
+            font-family: 'Nunito', sans-serif;
+            background-color: #f0fdfa; /* Tailwind teal-50 */
+            color: #0f172a;
+        }
+
+        .resistor-wrapper {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        /* Alambres de conexión */
+        .wire {
+            width: 80px;
+            height: 6px;
+            background: linear-gradient(to bottom, #d1d5db, #9ca3af, #d1d5db);
+            border-radius: 3px;
+            z-index: 1;
+        }
+
+        /* Cuerpo principal de la resistencia */
+        .resistor-body {
+            width: 300px;
+            height: 80px;
+            background: linear-gradient(to bottom, #e5c07b, #d4a373, #e5c07b);
+            border-radius: 20px;
+            position: relative;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2), inset 0 -5px 15px rgba(0,0,0,0.1);
+            z-index: 2;
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        /* Extremos más abultados de la resistencia */
+        .resistor-body::before, .resistor-body::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            width: 40px;
+            height: 100%;
+            background: linear-gradient(to bottom, #e5c07b, #cca176, #e5c07b);
+            z-index: -1;
+        }
+        .resistor-body::before { left: 0; border-radius: 20px 0 0 20px; }
+        .resistor-body::after { right: 0; border-radius: 0 20px 20px 0; }
+
+        /* Contenedor de las bandas para espaciarlas correctamente */
+        .bands-container {
+            display: flex;
+            width: 100%;
+            height: 100%;
+            align-items: center;
+            position: relative;
+        }
+
+        /* Bandas de color */
+        .band-line {
+            height: 100%;
+            width: 15px;
+            position: absolute;
+            transition: background-color 0.3s ease;
+            box-shadow: inset 2px 0 5px rgba(255,255,255,0.2), inset -2px 0 5px rgba(0,0,0,0.2);
+        }
+
+        .value-display {
+            font-family: 'Roboto Mono', monospace;
+        }
+
+        /* Ocultar scrollbar en los selectores en móviles */
+        .selectors-container::-webkit-scrollbar {
+            height: 6px;
+        }
+        .selectors-container::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+
+        .color-btn {
+            transition: transform 0.1s, border-width 0.1s;
+        }
+        .color-btn:hover {
+            transform: scale(1.1);
+        }
+        .color-btn.selected {
+            border: 3px solid #000;
+            transform: scale(1.1);
+            box-shadow: 0 0 10px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col pb-10">
+
+    <header class="bg-teal-600 text-white p-6 shadow-md text-center">
+        <h1 class="text-3xl font-extrabold tracking-tight">Identificador de Resistencias</h1>
+        <p class="mt-2 text-teal-100 max-w-2xl mx-auto">Selecciona el número de bandas y los colores para descubrir el valor de la resistencia que usarás en tu circuito Arduino.</p>
+    </header>
+
+    <main class="flex-grow container mx-auto px-4 mt-8 flex flex-col md:flex-row gap-8">
+        
+        <!-- SECCIÓN IZQUIERDA: VISUALIZADOR Y RESULTADO -->
+        <div class="w-full md:w-1/2 flex flex-col items-center">
+            
+            <!-- Selector de Cantidad de Bandas -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 w-full mb-6 flex justify-center items-center gap-4">
+                <label class="font-bold text-slate-700">Número de bandas:</label>
+                <div class="flex bg-slate-100 rounded-lg p-1">
+                    <button onclick="setBands(3)" id="btn-3b" class="px-4 py-1 rounded-md font-bold text-slate-600 hover:bg-white hover:shadow transition">3</button>
+                    <button onclick="setBands(4)" id="btn-4b" class="px-4 py-1 rounded-md font-bold bg-white shadow text-teal-600 transition">4</button>
+                    <button onclick="setBands(5)" id="btn-5b" class="px-4 py-1 rounded-md font-bold text-slate-600 hover:bg-white hover:shadow transition">5</button>
+                </div>
+            </div>
+
+            <!-- Dibujo de la Resistencia -->
+            <div class="w-full bg-white rounded-3xl shadow-lg border border-slate-100 p-6 flex flex-col items-center justify-center mb-6 h-64">
+                <div class="resistor-wrapper">
+                    <div class="wire"></div>
+                    <div class="resistor-body" id="resistor-graphic">
+                        <div class="bands-container" id="graphic-bands">
+                            <!-- Las bandas se inyectarán con JS -->
+                        </div>
+                    </div>
+                    <div class="wire"></div>
+                </div>
+            </div>
+
+            <!-- Pantalla de Resultado -->
+            <div class="w-full bg-slate-800 text-white rounded-3xl shadow-xl p-8 text-center relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-teal-400 to-emerald-400"></div>
+                <h2 class="text-slate-300 text-sm font-bold uppercase tracking-widest mb-2">Valor Calculado</h2>
+                <div class="value-display text-5xl md:text-6xl font-bold text-emerald-400 mb-2" id="result-value">
+                    220 Ω
+                </div>
+                <div class="value-display text-xl text-slate-300" id="result-tolerance">
+                    Tolerancia: ±5%
+                </div>
+            </div>
+        </div>
+
+        <!-- SECCIÓN DERECHA: SELECTORES DE COLOR -->
+        <div class="w-full md:w-1/2 bg-white rounded-3xl shadow-lg border border-slate-100 p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-6 flex items-center">
+                <svg class="w-6 h-6 mr-2 text-teal-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path></svg>
+                Paleta de Colores
+            </h3>
+            
+            <div id="selectors-container" class="space-y-6 overflow-x-auto pb-4 selectors-container">
+                <!-- Los selectores se inyectarán con JS -->
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // --- BASE DE DATOS DE COLORES ---
+        // value: dígito (0-9)
+        // mult: multiplicador (10^x)
+        // tol: tolerancia (%)
+        const colors = {
+            black:  { name: 'Negro',    hex: '#262626', value: 0, mult: 1,           tol: null },
+            brown:  { name: 'Marrón',   hex: '#8B4513', value: 1, mult: 10,          tol: 1 },
+            red:    { name: 'Rojo',     hex: '#EF4444', value: 2, mult: 100,         tol: 2 },
+            orange: { name: 'Naranja',  hex: '#F97316', value: 3, mult: 1000,        tol: null },
+            yellow: { name: 'Amarillo', hex: '#EAB308', value: 4, mult: 10000,       tol: null },
+            green:  { name: 'Verde',    hex: '#22C55E', value: 5, mult: 100000,      tol: 0.5 },
+            blue:   { name: 'Azul',     hex: '#3B82F6', value: 6, mult: 1000000,     tol: 0.25 },
+            violet: { name: 'Violeta',  hex: '#A855F7', value: 7, mult: 10000000,    tol: 0.1 },
+            gray:   { name: 'Gris',     hex: '#6B7280', value: 8, mult: 100000000,   tol: 0.05 },
+            white:  { name: 'Blanco',   hex: '#F8FAFC', value: 9, mult: 1000000000,  tol: null },
+            gold:   { name: 'Dorado',   hex: '#EAB308', value: null, mult: 0.1,      tol: 5 }, // Usamos un amarillo más metálico si se puede, o el mismo hex
+            silver: { name: 'Plateado', hex: '#94A3B8', value: null, mult: 0.01,     tol: 10 }
+        };
+        // Ajustes visuales para colores metálicos
+        colors.gold.hex = 'radial-gradient(ellipse at center, #ffd700 0%, #b8860b 100%)';
+        colors.silver.hex = 'radial-gradient(ellipse at center, #e2e8f0 0%, #94a3b8 100%)';
+
+        // --- ESTADO DE LA APLICACIÓN ---
+        let numBands = 4;
+        let currentBands = {
+            band1: 'red',
+            band2: 'red',
+            band3: 'brown',
+            band4: 'gold',
+            band5: 'brown' // Solo se usa si numBands == 5
+        };
+
+        // Reglas de qué colores están disponibles por tipo de banda
+        const digitColors = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray', 'white'];
+        const multiplierColors = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray', 'white', 'gold', 'silver'];
+        const toleranceColors = ['brown', 'red', 'green', 'blue', 'violet', 'gray', 'gold', 'silver'];
+
+        // --- INICIALIZACIÓN ---
+        function init() {
+            setBands(4);
+        }
+
+        // --- LÓGICA DE INTERFAZ ---
+        function setBands(n) {
+            numBands = n;
+            
+            // Actualizar botones UI
+            [3, 4, 5].forEach(b => {
+                const btn = document.getElementById(`btn-${b}b`);
+                if (b === n) {
+                    btn.className = "px-4 py-1 rounded-md font-bold bg-white shadow text-teal-600 transition";
+                } else {
+                    btn.className = "px-4 py-1 rounded-md font-bold text-slate-600 hover:bg-white hover:shadow transition";
+                }
+            });
+
+            // Reajustar valores por defecto si se cambian bandas para evitar errores (ej: dorado como dígito)
+            if (n === 5 && !digitColors.includes(currentBands.band3)) currentBands.band3 = 'black';
+            if (n === 3) currentBands.band4 = null; // 3 bandas usualmente tiene 20% implicito, no se dibuja
+
+            renderSelectors();
+            renderGraphic();
+            calculate();
+        }
+
+        function handleColorSelect(bandKey, colorKey) {
+            currentBands[bandKey] = colorKey;
+            renderSelectors(); // Re-render para actualizar la selección visual
+            renderGraphic();
+            calculate();
+        }
+
+        // --- RENDERIZADO DE CONTROLES (SELECTORES) ---
+        function renderSelectors() {
+            const container = document.getElementById('selectors-container');
+            container.innerHTML = '';
+
+            const bandConfigs = [];
+            
+            if (numBands === 3) {
+                bandConfigs.push({ key: 'band1', title: '1º Banda (Dígito 1)', options: digitColors });
+                bandConfigs.push({ key: 'band2', title: '2º Banda (Dígito 2)', options: digitColors });
+                bandConfigs.push({ key: 'band3', title: '3º Banda (Multiplicador)', options: multiplierColors });
+            } else if (numBands === 4) {
+                bandConfigs.push({ key: 'band1', title: '1º Banda (Dígito 1)', options: digitColors });
+                bandConfigs.push({ key: 'band2', title: '2º Banda (Dígito 2)', options: digitColors });
+                bandConfigs.push({ key: 'band3', title: '3º Banda (Multiplicador)', options: multiplierColors });
+                bandConfigs.push({ key: 'band4', title: '4º Banda (Tolerancia)', options: toleranceColors });
+            } else if (numBands === 5) {
+                bandConfigs.push({ key: 'band1', title: '1º Banda (Dígito 1)', options: digitColors });
+                bandConfigs.push({ key: 'band2', title: '2º Banda (Dígito 2)', options: digitColors });
+                bandConfigs.push({ key: 'band3', title: '3º Banda (Dígito 3)', options: digitColors });
+                bandConfigs.push({ key: 'band4', title: '4º Banda (Multiplicador)', options: multiplierColors });
+                bandConfigs.push({ key: 'band5', title: '5º Banda (Tolerancia)', options: toleranceColors });
+            }
+
+            bandConfigs.forEach(conf => {
+                const groupDiv = document.createElement('div');
+                groupDiv.className = 'bg-slate-50 p-4 rounded-xl border border-slate-100 min-w-max';
+                
+                const title = document.createElement('h4');
+                title.className = 'text-sm font-bold text-slate-600 mb-3';
+                title.innerText = conf.title;
+                groupDiv.appendChild(title);
+
+                const btnsDiv = document.createElement('div');
+                btnsDiv.className = 'flex gap-2 flex-wrap';
+
+                conf.options.forEach(colorKey => {
+                    const cData = colors[colorKey];
+                    const btn = document.createElement('button');
+                    
+                    // Clases base del botón circular
+                    btn.className = `color-btn w-10 h-10 rounded-full cursor-pointer relative group flex items-center justify-center`;
+                    
+                    if (currentBands[conf.key] === colorKey) {
+                        btn.classList.add('selected');
+                    } else {
+                        btn.style.border = '1px solid rgba(0,0,0,0.1)';
+                    }
+
+                    // Aplicar color de fondo
+                    if (cData.hex.startsWith('radial')) {
+                        btn.style.background = cData.hex;
+                    } else {
+                        btn.style.backgroundColor = cData.hex;
+                    }
+
+                    // Tooltip nativo (title) + texto interno oculto para accesibilidad
+                    btn.title = cData.name;
+                    btn.onclick = () => handleColorSelect(conf.key, colorKey);
+
+                    btnsDiv.appendChild(btn);
+                });
+
+                groupDiv.appendChild(btnsDiv);
+                container.appendChild(groupDiv);
+            });
+        }
+
+        // --- RENDERIZADO DEL DIBUJO ---
+        function renderGraphic() {
+            const container = document.getElementById('graphic-bands');
+            container.innerHTML = '';
+
+            let positions = [];
+            let activeBands = [];
+
+            if (numBands === 3) {
+                positions = ['15%', '35%', '55%'];
+                activeBands = [currentBands.band1, currentBands.band2, currentBands.band3];
+            } else if (numBands === 4) {
+                positions = ['15%', '35%', '55%', '85%']; // Tolerancia más separada
+                activeBands = [currentBands.band1, currentBands.band2, currentBands.band3, currentBands.band4];
+            } else if (numBands === 5) {
+                positions = ['15%', '30%', '45%', '60%', '85%']; // Tolerancia más separada
+                activeBands = [currentBands.band1, currentBands.band2, currentBands.band3, currentBands.band4, currentBands.band5];
+            }
+
+            activeBands.forEach((colorKey, index) => {
+                const bandDiv = document.createElement('div');
+                bandDiv.className = 'band-line';
+                bandDiv.style.left = positions[index];
+                
+                const cData = colors[colorKey];
+                if (cData.hex.startsWith('radial')) {
+                    bandDiv.style.background = cData.hex;
+                } else {
+                    bandDiv.style.backgroundColor = cData.hex;
+                }
+
+                container.appendChild(bandDiv);
+            });
+        }
+
+        // --- CÁLCULO MATEMÁTICO ---
+        function calculate() {
+            let value = 0;
+            let tolerance = 20; // Por defecto para 3 bandas
+            let mult = 1;
+
+            if (numBands === 3) {
+                const v1 = colors[currentBands.band1].value;
+                const v2 = colors[currentBands.band2].value;
+                mult = colors[currentBands.band3].mult;
+                value = ((v1 * 10) + v2) * mult;
+                tolerance = 20; // 3 bandas asume 20%
+            } 
+            else if (numBands === 4) {
+                const v1 = colors[currentBands.band1].value;
+                const v2 = colors[currentBands.band2].value;
+                mult = colors[currentBands.band3].mult;
+                tolerance = colors[currentBands.band4].tol;
+                value = ((v1 * 10) + v2) * mult;
+            } 
+            else if (numBands === 5) {
+                const v1 = colors[currentBands.band1].value;
+                const v2 = colors[currentBands.band2].value;
+                const v3 = colors[currentBands.band3].value;
+                mult = colors[currentBands.band4].mult;
+                tolerance = colors[currentBands.band5].tol;
+                value = ((v1 * 100) + (v2 * 10) + v3) * mult;
+            }
+
+            displayResult(value, tolerance);
+        }
+
+        function displayResult(val, tol) {
+            const resultValElement = document.getElementById('result-value');
+            const resultTolElement = document.getElementById('result-tolerance');
+
+            // Formatear el valor en Ohmios, Kiloohmios o Megaohmios
+            let formattedStr = "";
+            if (val >= 1000000) {
+                // Formatear eliminando ceros innecesarios (ej 1.5 M en vez de 1.50)
+                formattedStr = (val / 1000000).toLocaleString('es-ES', {maximumFractionDigits: 2}) + " MΩ";
+            } else if (val >= 1000) {
+                formattedStr = (val / 1000).toLocaleString('es-ES', {maximumFractionDigits: 2}) + " kΩ";
+            } else {
+                // Usamos toLocaleString para números con decimales en multiplicadores de oro/plata
+                formattedStr = val.toLocaleString('es-ES', {maximumFractionDigits: 2}) + " Ω";
+            }
+
+            resultValElement.innerText = formattedStr;
+
+            if (numBands === 3) {
+                resultTolElement.innerText = "Tolerancia implícita: ±20%";
+            } else {
+                resultTolElement.innerText = `Tolerancia: ±${tol}%`;
+            }
+        }
+
+        // Ejecutar al iniciar
+        window.onload = init;
+    </script>
+</body>
+</html>
